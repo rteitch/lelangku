@@ -1,0 +1,208 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  BIDDER
+  SELLER
+  ADMIN
+}
+
+enum AuctionStatus {
+  DRAFT
+  SCHEDULED
+  LIVE
+  ENDED
+  SOLD
+  UNSOLD
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum NotificationType {
+  OUTBID
+  BID_CONFIRMED
+  AUCTION_WON
+  AUCTION_ENDING
+  AUCTION_EXTENDED
+  PAYMENT_REMINDER
+  INVOICE_GENERATED
+  SYSTEM
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  password      String
+  name          String
+  phone         String?
+  role          Role           @default(BIDDER)
+  avatar        String?
+  isVerified    Boolean        @default(false)
+  isActive      Boolean        @default(true)
+  depositAmount Decimal        @default(0) @db.Decimal(15, 2)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  lots          Lot[]          @relation("SellerLots")
+  wonLots       Lot[]          @relation("Winner")
+  bids          Bid[]
+  proxyBids     ProxyBid[]
+  notifications Notification[]
+  invoices      Invoice[]
+  watchlist     Watchlist[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model Category {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  icon        String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  lots Lot[]
+
+  @@index([slug])
+}
+
+model Lot {
+  id             String        @id @default(uuid())
+  title          String
+  description    String
+  slug           String        @unique
+  images         String[]
+  startingPrice  Decimal       @db.Decimal(15, 2)
+  reservePrice   Decimal?      @db.Decimal(15, 2)
+  currentPrice   Decimal       @db.Decimal(15, 2)
+  buyNowPrice    Decimal?      @db.Decimal(15, 2)
+  bidIncrement   Decimal       @db.Decimal(15, 2)
+  status         AuctionStatus @default(DRAFT)
+  startTime      DateTime
+  endTime        DateTime
+  extendedTime   DateTime?
+  antiSnipeWindow Int          @default(60)
+  antiSnipeExtend Int          @default(120)
+  totalBids      Int           @default(0)
+  viewCount      Int           @default(0)
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  sellerId   String
+  seller     User     @relation("SellerLots", fields: [sellerId], references: [id])
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id])
+  bids       Bid[]
+  proxyBids  ProxyBid[]
+  winnerId   String?
+  winner     User?    @relation("Winner", fields: [winnerId], references: [id])
+  invoices   Invoice[]
+  watchlist  Watchlist[]
+
+  @@index([status])
+  @@index([categoryId])
+  @@index([sellerId])
+  @@index([startTime, endTime])
+  @@index([slug])
+}
+
+model Bid {
+  id        String   @id @default(uuid())
+  amount    Decimal  @db.Decimal(15, 2)
+  timestamp DateTime @default(now())
+  isAutoBid Boolean  @default(false)
+  isWinning Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  lotId  String
+  lot    Lot    @relation(fields: [lotId], references: [id])
+
+  @@index([lotId, timestamp(sort: Desc)])
+  @@index([userId])
+  @@index([lotId, amount(sort: Desc)])
+}
+
+model ProxyBid {
+  id         String   @id @default(uuid())
+  maxAmount  Decimal  @db.Decimal(15, 2)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  lotId  String
+  lot    Lot    @relation(fields: [lotId], references: [id])
+
+  @@unique([userId, lotId])
+  @@index([lotId, isActive])
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  type      NotificationType
+  title     String
+  message   String
+  data      Json?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([userId, isRead])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model Invoice {
+  id            String        @id @default(uuid())
+  invoiceNumber String        @unique
+  amount        Decimal       @db.Decimal(15, 2)
+  adminFee      Decimal       @db.Decimal(15, 2)
+  totalAmount   Decimal       @db.Decimal(15, 2)
+  status        PaymentStatus @default(PENDING)
+  paymentMethod String?
+  paidAt        DateTime?
+  dueDate       DateTime
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  lotId  String
+  lot    Lot    @relation(fields: [lotId], references: [id])
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([invoiceNumber])
+}
+
+model Watchlist {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  lotId  String
+  lot    Lot    @relation(fields: [lotId], references: [id])
+
+  @@unique([userId, lotId])
+}

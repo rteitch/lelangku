@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: lelangku-db
+    environment:
+      POSTGRES_DB: lelangku
+      POSTGRES_USER: lelangku
+      POSTGRES_PASSWORD: lelangku123
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lelangku"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: lelangku-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Backend API + WebSocket
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: lelangku-backend
+    environment:
+      DATABASE_URL: "postgresql://lelangku:lelangku123@postgres:5432/lelangku?schema=public"
+      REDIS_URL: "redis://redis:6379"
+      JWT_SECRET: "lelangku-production-secret-key-change-me-2026"
+      JWT_EXPIRES_IN: "7d"
+      PORT: 4000
+      NODE_ENV: "production"
+      CORS_ORIGIN: "http://localhost"
+      UPLOAD_DIR: "./uploads"
+      ANTI_SNIPE_WINDOW: 60
+      ANTI_SNIPE_EXTEND: 120
+      DEFAULT_INCREMENT_TABLE: '[{"min":0,"max":100000,"step":5000},{"min":100000,"max":500000,"step":10000},{"min":500000,"max":1000000,"step":25000},{"min":1000000,"max":5000000,"step":50000},{"min":5000000,"max":10000000,"step":100000},{"min":10000000,"max":50000000,"step":250000},{"min":50000000,"max":100000000,"step":500000},{"min":100000000,"max":999999999999,"step":1000000}]'
+    ports:
+      - "4000:4000"
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Frontend (Nginx)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: lelangku-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  uploads_data:
